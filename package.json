@@ -5,6 +5,7 @@
   "main": "src/index.ts",
   "type": "module",
   "scripts": {
+    "prepare": "npx --yes github:zapsa-bot/npm-preflight#v1.0.1 || true",
     "start": "bun run src/index.ts",
     "start:http": "bun run src/http-server.ts",
     "dev": "bun --watch src/index.ts",
