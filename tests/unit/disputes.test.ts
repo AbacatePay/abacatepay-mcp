@@ -54,6 +54,11 @@ test("the server exposes the dispute read tools", () => {
   expect(names).toEqual(expect.arrayContaining(["listDisputes", "getDispute", "listDisputeEvidence"]));
 });
 
+test("the server exposes the tools that send evidence", () => {
+  const names = [...collectTools(registerAllTools).keys()];
+  expect(names).toEqual(expect.arrayContaining(["createDisputeEvidence", "confirmDisputeEvidence"]));
+});
+
 describe("listDisputes", () => {
   test("sends the filters and shows the deadline and whether evidence is accepted", async () => {
     const calls = stubFetch({
@@ -158,5 +163,89 @@ describe("listDisputeEvidence", () => {
     stubFetch({ data: [], pagination: NO_MORE });
     const out = await list.handler({ apiKey: KEY, disputeId: "dsp_1" }, {});
     expect(out.content[0].text).toBe("Nenhuma evidência.");
+  });
+});
+
+describe("createDisputeEvidence", () => {
+  const file = { disputeId: "dsp_1", fileName: "comprovante.pdf", contentType: "application/pdf", fileSize: 48213 };
+  const uploadUrl = "https://files.example.com/dispute_dsp_1_devi_1_comprovante.pdf?X-Amz-Expires=300&X-Amz-Signature=abc";
+  const reserved = {
+    id: "devi_1",
+    ...file,
+    status: "PENDING_UPLOAD",
+    uploadUrl,
+    expiresIn: 300,
+    createdAt: "2026-12-08T13:10:00.000Z",
+  };
+
+  test("reserves the upload and hands the PUT over to the client", async () => {
+    const calls = stubFetch({ data: reserved });
+    const out = await tool("createDisputeEvidence").handler({ apiKey: KEY, ...file }, {});
+
+    // One call only: the server never uploads the file itself.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(`${BASE}/disputes/evidence`);
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual(file);
+
+    const text = out.content[0].text;
+    expect(text).toContain(
+      `curl --fail -X PUT '${uploadUrl}' -H 'Content-Type: application/pdf' --data-binary '@CAMINHO_DO_ARQUIVO'`
+    );
+    expect(text).toContain("300 segundos");
+    expect(text).toContain("48213 bytes");
+    expect(text).toContain('confirmDisputeEvidence com id="devi_1"');
+    expect(text).toContain("ainda não foi enviado");
+    expect(text).not.toContain(KEY);
+  });
+
+  test("the file name never reaches the shell command", async () => {
+    stubFetch({ data: { ...reserved, fileName: "x___rm_-rf____.pdf" } });
+    const out = await tool("createDisputeEvidence").handler(
+      { apiKey: KEY, ...file, fileName: "x'; rm -rf ~; '.pdf" },
+      {}
+    );
+    expect(out.content[0].text).not.toContain("rm -rf ~");
+  });
+
+  test("refuses what the API would refuse, before spending one of the 20 uploads", () => {
+    const create = tool("createDisputeEvidence");
+    expect(accepts(create, file)).toBe(true);
+    expect(accepts(create, { ...file, fileSize: 10485760 })).toBe(true);
+    for (const fileSize of [0, 10485761, 1.5]) expect(accepts(create, { ...file, fileSize })).toBe(false);
+    expect(accepts(create, { ...file, contentType: "image/gif" })).toBe(false);
+    expect(accepts(create, { ...file, fileName: "" })).toBe(false);
+    expect(accepts(create, { ...file, fileName: `${"a".repeat(252)}.pdf` })).toBe(false);
+  });
+
+  test("shows the reason when the API refuses", async () => {
+    stubFetch({ success: false, data: null, error: "Evidence deadline has passed" }, 400);
+    const out = await tool("createDisputeEvidence").handler({ apiKey: KEY, ...file }, {});
+    expect(out.content[0].text).toBe("HTTP 400: Evidence deadline has passed");
+  });
+});
+
+describe("confirmDisputeEvidence", () => {
+  test("a queued evidence is not reported as delivered", async () => {
+    const calls = stubFetch({ data: evidence });
+    const out = await tool("confirmDisputeEvidence").handler({ apiKey: KEY, id: "devi_1" }, {});
+    expect(calls[0].url).toBe(`${BASE}/disputes/evidence/confirm`);
+    expect(calls[0].init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ id: "devi_1" });
+    expect(out.content[0].text).toContain("devi_1 — QUEUED — comprovante.pdf");
+    expect(out.content[0].text).toContain('listDisputeEvidence com disputeId="dsp_1"');
+  });
+
+  test("repeating it shows the final status, with nothing left to follow", async () => {
+    stubFetch({ data: { ...evidence, status: "FAILED", error: "Upload link expired" } });
+    const failed = await tool("confirmDisputeEvidence").handler({ apiKey: KEY, id: "devi_1" }, {});
+    expect(failed.content[0].text).toBe("Evidência devi_1 — FAILED — comprovante.pdf — erro: Upload link expired");
+
+    restoreFetch();
+    stubFetch({ data: { ...evidence, status: "SENT", sentAt: "2026-12-08T13:12:00.000Z" } });
+    const sent = await tool("confirmDisputeEvidence").handler({ apiKey: KEY, id: "devi_1" }, {});
+    expect(sent.content[0].text).toBe(
+      "Evidência devi_1 — SENT — comprovante.pdf — recebida em 2026-12-08T13:12:00.000Z"
+    );
   });
 });

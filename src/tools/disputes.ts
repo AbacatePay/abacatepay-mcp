@@ -129,4 +129,88 @@ export function registerDisputeTools(server: McpServer) {
       }
     }
   );
+
+  server.tool(
+    "createDisputeEvidence",
+    "Passo 1 de 3 para enviar um arquivo de evidência (comprovante de entrega, conversa com o cliente, nota fiscal) numa disputa: reserva o envio e devolve o uploadUrl com as instruções. Esta tool não sobe o arquivo: o passo 2 é um PUT no uploadUrl, feito por você ou pela pessoa, e o passo 3 é confirmDisputeEvidence. Só funciona em MED de Pix da Woovi com canSubmitEvidence true (veja em getDispute). Cada chamada gasta um dos 20 envios da disputa, mesmo sem confirmar, e o link dura poucos minutos: tenha o arquivo pronto antes de chamar. A chave precisa da permissão DISPUTE:RESPOND.",
+    {
+      apiKey: apiKeyParam(),
+      disputeId: z.string().describe("ID da disputa (dsp_...)."),
+      fileName: z
+        .string()
+        .min(1)
+        .max(255)
+        .describe("Nome do arquivo com a extensão (.jpg, .jpeg, .png ou .pdf), que precisa combinar com o contentType."),
+      contentType: z.enum(["image/jpeg", "image/png", "application/pdf"]),
+      fileSize: z
+        .number()
+        .int()
+        .min(1)
+        .max(10485760)
+        .describe("Tamanho exato em bytes, até 10 MB. Meça o arquivo (ex.: wc -c < arquivo), não estime: se for diferente, o upload é recusado."),
+    },
+    async (params, extra) => {
+      const p = params as any;
+      try {
+        const res = await makeAbacatePayRequest<any>({
+          path: "/disputes/evidence",
+          apiKey: p.apiKey,
+          sessionId: extra.sessionId,
+          method: "POST",
+          body: JSON.stringify({
+            disputeId: p.disputeId,
+            fileName: p.fileName,
+            contentType: p.contentType,
+            fileSize: p.fileSize,
+          }),
+        });
+        const d = res.data;
+        // O caminho vai como marcador: o fileName vem de fora e, dentro do comando, poderia virar shell.
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `Envio reservado: ${d.id}. O arquivo ainda não foi enviado.\n\n` +
+                `1. Em até ${d.expiresIn} segundos, suba o arquivo com exatamente ${d.fileSize} bytes:\n` +
+                `curl --fail -X PUT '${d.uploadUrl}' -H 'Content-Type: ${d.contentType}' --data-binary '@CAMINHO_DO_ARQUIVO'\n` +
+                `Mande o arquivo puro no corpo (não multipart/form-data) e não mande a chave de API: o link já é a autorização.\n\n` +
+                `2. Depois que o upload der certo, chame confirmDisputeEvidence com id="${d.id}".`,
+            },
+          ],
+        };
+      } catch (e) {
+        return toolError(e);
+      }
+    }
+  );
+
+  server.tool(
+    "confirmDisputeEvidence",
+    "Passo 3 de 3 para enviar uma evidência: confirma que o arquivo já subiu no uploadUrl e coloca a evidência na fila para a Woovi. Chame só depois de o PUT dar certo; não há tool para retirar a evidência depois. QUEUED ainda não é entregue: acompanhe em listDisputeEvidence até SENT ou FAILED. Pode repetir sem risco: se a evidência já saiu de PENDING_UPLOAD, só devolve o status atual. Se o link expirou antes do upload, comece de novo em createDisputeEvidence. A chave precisa da permissão DISPUTE:RESPOND.",
+    {
+      apiKey: apiKeyParam(),
+      id: z.string().describe("ID da evidência (devi_...), devolvido por createDisputeEvidence."),
+    },
+    async (params, extra) => {
+      const p = params as any;
+      try {
+        const res = await makeAbacatePayRequest<any>({
+          path: "/disputes/evidence/confirm",
+          apiKey: p.apiKey,
+          sessionId: extra.sessionId,
+          method: "POST",
+          body: JSON.stringify({ id: p.id }),
+        });
+        const d = res.data;
+        const pending = d.status === "QUEUED" || d.status === "SENDING";
+        const next = pending
+          ? `\nA Woovi ainda não recebeu: acompanhe em listDisputeEvidence com disputeId="${d.disputeId}".`
+          : "";
+        return { content: [{ type: "text", text: `Evidência ${describeEvidence(d)}${next}` }] };
+      } catch (e) {
+        return toolError(e);
+      }
+    }
+  );
 }

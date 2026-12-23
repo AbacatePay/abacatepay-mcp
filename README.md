@@ -130,7 +130,7 @@ Nomes exatos das tools são os registrados no código (`src/tools/`); a lista co
 | Portal do cliente | `createCustomerPortal` |
 | Subcontas (split no PIX) | `createSubAccount`, `getSubAccount`, `listSubAccounts`, `withdrawSubAccount` |
 | Extrato | `listBankStatement` |
-| Disputas (MED e chargeback) | `listDisputes`, `getDispute`, `listDisputeEvidence` |
+| Disputas (MED e chargeback) | `listDisputes`, `getDispute`, `listDisputeEvidence`, `createDisputeEvidence`, `confirmDisputeEvidence` |
 | Loja | `getStore`, `listStores` |
 | Webhooks | `createWebhook`, `listWebhooks`, `getWebhook`, `deleteWebhook` |
 
@@ -146,6 +146,7 @@ Implementação: um arquivo por recurso em `src/tools/` (ex.: `src/tools/checkou
 - `sendPix` paga a chave de um terceiro; `createPayout` saca para a chave da própria loja. Em `sendPix`, `createPayout` e `withdrawSubAccount`, repetir o `externalId` com o mesmo valor devolve o envio que já existe (em qualquer status) em vez de mandar outro PIX; com outro valor, ou com um `externalId` já usado por um envio de outro saldo (loja × subconta), dá erro. Depois de um `FAILED`, use outro `externalId`.
 - Subcontas e split precisam ser habilitados pelo suporte. O saque de subconta vai sempre para a chave CPF/CNPJ do titular.
 - Numa disputa, `ACCEPTED` quer dizer que a loja ganhou e `REJECTED`, que perdeu. As tools de consulta pedem a permissão `DISPUTE:READ` na chave.
+- Evidência de disputa só vale para MED de Pix da Woovi e tem três passos: `createDisputeEvidence` reserva o envio e devolve um `uploadUrl`, o cliente sobe o arquivo com um `PUT` (JPG, PNG ou PDF, até 10 MB) e `confirmDisputeEvidence` coloca na fila. O arquivo não passa pelo servidor MCP: num cliente sem terminal, quem roda o `PUT` é você. As duas tools pedem a permissão `DISPUTE:RESPOND`.
 
 ## Ideias de prompts
 
