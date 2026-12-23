@@ -130,6 +130,7 @@ Nomes exatos das tools são os registrados no código (`src/tools/`); a lista co
 | Portal do cliente | `createCustomerPortal` |
 | Subcontas (split no PIX) | `createSubAccount`, `getSubAccount`, `listSubAccounts`, `withdrawSubAccount` |
 | Extrato | `listBankStatement` |
+| Disputas (MED e chargeback) | `listDisputes`, `getDispute`, `listDisputeEvidence` |
 | Loja | `getStore`, `listStores` |
 | Webhooks | `createWebhook`, `listWebhooks`, `getWebhook`, `deleteWebhook` |
 
@@ -144,6 +145,7 @@ Implementação: um arquivo por recurso em `src/tools/` (ex.: `src/tools/checkou
 - `createSubscription` devolve um **checkout de assinatura** (`bill_...`). A assinatura (`subs_...`) só nasce quando um cliente paga, uma por cliente pagante: use `getSubscriptionCheckout` para o checkout e `listSubscriptions` com `checkoutId` para as assinaturas.
 - `sendPix` paga a chave de um terceiro; `createPayout` saca para a chave da própria loja. Em `sendPix`, `createPayout` e `withdrawSubAccount`, repetir o `externalId` com o mesmo valor devolve o envio que já existe (em qualquer status) em vez de mandar outro PIX; com outro valor, ou com um `externalId` já usado por um envio de outro saldo (loja × subconta), dá erro. Depois de um `FAILED`, use outro `externalId`.
 - Subcontas e split precisam ser habilitados pelo suporte. O saque de subconta vai sempre para a chave CPF/CNPJ do titular.
+- Numa disputa, `ACCEPTED` quer dizer que a loja ganhou e `REJECTED`, que perdeu. As tools de consulta pedem a permissão `DISPUTE:READ` na chave.
 
 ## Ideias de prompts
 
@@ -162,7 +164,7 @@ Implementação: um arquivo por recurso em `src/tools/` (ex.: `src/tools/checkou
 | MCP não conecta (local) | Caminho absoluto para `src/index.ts`, Bun instalado, reiniciar o app após mudar config. |
 | Claude.ai não conecta (remoto) | Confirme que está usando o fluxo OAuth (o conector do Claude.ai exige `/authorize`); não funciona apenas com header estático nesse cliente específico. |
 | Bun não encontrado | `bun --version`; instalação em [bun.sh](https://bun.sh). |
-| 401/403 em uma tool | A chave precisa ser de **API v2**; chaves v1 antigas não funcionam mais neste servidor. |
+| 401/403 em uma tool | A chave precisa ser de **API v2**; chaves v1 antigas não funcionam mais neste servidor. Se o erro for `Insufficient permissions`, falta na chave a permissão da rota (ex.: `DISPUTE:READ`). |
 
 ---
 

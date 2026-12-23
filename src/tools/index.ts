@@ -4,6 +4,7 @@ import { registerCheckoutTools } from "./checkouts.js";
 import { registerCouponTools } from "./coupons.js";
 import { registerCustomerPortalTools } from "./customer-portal.js";
 import { registerCustomerTools } from "./customers.js";
+import { registerDisputeTools } from "./disputes.js";
 import { registerPaymentLinkTools } from "./payment-links.js";
 import { registerPayoutTools } from "./payouts.js";
 import { registerPixSendTools } from "./pix-send.js";
@@ -29,6 +30,7 @@ export function registerAllTools(server: McpServer) {
   registerCustomerPortalTools(server);
   registerSubAccountTools(server);
   registerBankStatementTools(server);
+  registerDisputeTools(server);
   registerStoreTools(server);
   registerWebhookTools(server);
   registerReportTools(server);
